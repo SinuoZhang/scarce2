@@ -5,9 +5,25 @@ import fipy
 import numpy as np
 from numba import njit
 
+def current_signal(
+    sensor:Sensor, initial_pos: Tuple[float, float] = (0,0), timestep:float=0.1, charge_count: int=1
+) -> dict:
+    mobility = {"electrons": 1350, "holes": 450} # cm^2/V/s can be found easily in various literatures, cite later
+    current_pos = {"electrons": initial_pos, "holes": initial_pos} # for point charge: [um, um], for mip-like: [um, deg]
+    current = {"electrons":[], "holes":[]} # give an empty list to initialise the function
+    
+    # grap electric field
+    w_pot = sensor.w_potential
+    w_pot.mesh
+    # e_field_x = sensor.griddata["electric"]["field_x"]
+    # e_field_y = sensor.griddata["electric"]["field_y"]
+    print(len(w_pot),w_pot)
+    print(w_pot.mesh.x)
+    print(w_pot.mesh.y)
+    return 0
 
 def collected_charge_vs_time(
-    sensor: Sensor, initial_pos: Tuple[float, float] = (0, 0), timestep: float = 0.1
+    sensor: Sensor, initial_pos: Tuple[float, float] = (0, 0), timestep: float = 0.1, charge_count: int = 1
 ) -> dict:
     """Propagate an electron hole pair through the sensor and calculate the charge signal induced by each type of charge carrier.
 
@@ -55,7 +71,7 @@ def collected_charge_vs_time(
             )  # charge reached side of sensor
 
             new_wf = _calculate_field(current_pos[charge_type], pot, (sensor.n_pixel * sensor.pitch, sensor.thickness))
-            charge_per_step = 0.001 * (new_wf - current_wf)  # scale down to proper value after propagation
+            charge_per_step = charge_count * 0.001 * (new_wf - current_wf)  # scale down to proper value after propagation
 
             if stop_cond_pos:
                 break
