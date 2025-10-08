@@ -1,6 +1,8 @@
 from typing import Tuple
 from scarce2.sensor import Sensor
 
+from scipy.interpolate import RegularGridInterpolator
+
 import fipy
 import numpy as np
 from numba import njit
@@ -8,18 +10,46 @@ from numba import njit
 def current_signal(
     sensor:Sensor, initial_pos: Tuple[float, float] = (0,0), timestep:float=0.1, charge_count: int=1
 ) -> dict:
-    mobility = {"electrons": 1350, "holes": 450} # cm^2/V/s can be found easily in various literatures, cite later
-    current_pos = {"electrons": initial_pos, "holes": initial_pos} # for point charge: [um, um], for mip-like: [um, deg]
-    current = {"electrons":[], "holes":[]} # give an empty list to initialise the function
+    mobility = {"electron": 135, "hole": 45} # um^2/V/ns can be found easily in various literatures, cite later. This means that timestep=1 represents 1ns, therefore a 0.01 step represents a step of 10 ps
+    elementary_charge = 1 #first make natural unit for better calculation #1.602e-19 # C elementary charge
+    current_pos = {"electron": initial_pos, "hole": initial_pos} # for point charge: [um, um], for mip-like: [um, deg]
+    sign = {"electron": -1, "hole": 1}    # the sign of the charge
+    current = {"electron":[], "hole":[]}
+     # give an empty list to initialise the function
+
+    # grap fields in uniform mesh grid
+    e_field_x = sensor.griddata["electric"]["field_x"]
+    e_field_y = sensor.griddata["electric"]["field_y"]
+    w_field_x = sensor.griddata["weighting"]["field_x"]
+    w_field_y = sensor.griddata["weighting"]["field_y"]
+    # interpolate fields
+    pot = sensor.w_potential
+    X = np.linspace(min(pot.mesh.x), max(pot.mesh.x), 500)  #this 500 should be a variable set as self.grid or sth similar in the sensor class
+    Y = np.linspace(min(pot.mesh.y), max(pot.mesh.y), 500)
+    InterpEx = RegularGridInterpolator((Y,X),e_field_x,bounds_error=False, fill_value=np.nan)
+    InterpEy = RegularGridInterpolator((Y,X),e_field_y,bounds_error=False, fill_value=np.nan)
+    InterpExW = RegularGridInterpolator((Y,X),w_field_x,bounds_error=False, fill_value=np.nan)
+    InterpEyW = RegularGridInterpolator((Y,X),w_field_y,bounds_error=False, fill_value=np.nan)
+    print(min(Y),max(Y))
+
+    def calculate_current(charge_type):
+        eExVal, eEyVal, wExVal, wEyVal = _current_field(current_pos[charge_type],[InterpEx,InterpEy], [InterpExW,InterpEyW])
+        x_next,y_next = _next_position(current_pos[charge_type],[eExVal,eEyVal],mobility[charge_type],sign[charge_type],timestep=0.1)
+        # need to add criteria that if current position is out of range then we would like to keep the current position and append to the current pos: 
+        #   x_next = current_pos[charge_type][0]
+        #   y_next = current_pos[charge_type][1]
+        # more over, the current should be set to 0 since the charge collection is finished.
+        #   curr = 0  
+        curr = 1*elementary_charge*mobility[charge_type]*(eExVal*wExVal + eEyVal*wEyVal)
+        current[charge_type].append(curr)
+        current_pos[charge_type] = [x_next,y_next]
+
+    while (min(Y) < current_pos["electron"][1] < max(Y)) or (min(Y) < current_pos["hole"][1] < max(Y)) :
+        calculate_current("electron")
+        calculate_current("hole")
+        print(current_pos)
     
-    # grap electric field
-    w_pot = sensor.w_potential
-    w_pot.mesh
-    # e_field_x = sensor.griddata["electric"]["field_x"]
-    # e_field_y = sensor.griddata["electric"]["field_y"]
-    print(len(w_pot),w_pot)
-    print(w_pot.mesh.x)
-    print(w_pot.mesh.y)
+    print(current)
     return 0
 
 def collected_charge_vs_time(
@@ -100,3 +130,22 @@ def _propagate_charge(start_loc: Tuple[float, float], field, mobility, timestep:
     x_final = x_start + mobility * field_x * timestep
     y_final = y_start + mobility * field_y * timestep
     return (x_final, y_final)
+
+@njit
+def _next_position(curr_loc: Tuple[float,float], e_field : Tuple[float,float], mobility:float, sign, timestep:float=0.1) -> float:
+    [x_curr,y_curr] = curr_loc
+    [e_field_x,e_field_y] = e_field
+    x_next = x_curr + sign*mobility*e_field_x*timestep
+    y_next = y_curr + sign*mobility*e_field_y*timestep
+    return [x_next,y_next]
+
+
+def _current_field(curr_loc:Tuple[float], interp_eE, interp_wE) -> float:
+    x,y = curr_loc
+    [interp_eEx, interp_eEy] = interp_eE
+    [interp_wEx, interp_wEy] = interp_wE
+    eEx = -interp_eEx([[y,x]])[0]
+    eEy = -interp_eEy([[y,x]])[0]
+    wEx = -interp_wEx([[y,x]])[0]
+    wEy = -interp_wEy([[y,x]])[0]
+    return eEx, eEy, wEx, wEy

@@ -120,9 +120,11 @@ class Sensor(object):
         # In this case, no coefficient in the diffusion term is needed.
         electrons.setValue(rho_epsilon)  # Because of scaling, use rho_epsilon
 
-    def setup_w_potential(self):
+    def setup_w_potential(self, mesh_file=None):
         """Define weighting potential"""
-        self.mesh = fipy.Gmsh2D(self.mesh_file)
+        if mesh_file == None:   # from here one can think about the way of reusing mesh files, i.e. look for and load the corresponding mesh file, maybe in /tmp or somewhere else
+            mesh_file = self.mesh_file  
+        self.mesh = fipy.Gmsh2D(mesh_file)
 
         self.w_potential = fipy.CellVariable(mesh=self.mesh, name="weighting_potential", value=0.0)
 
