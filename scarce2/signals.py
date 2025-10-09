@@ -38,7 +38,7 @@ def current_signal(
         pos_copy[charge_type] = [x_next,y_next]
         
         if  (min(Y) < y_next < max(Y)):
-            curr = 1*charge_count*elementary_charge*mobility[charge_type]*(eExVal*wExVal + eEyVal*wEyVal)*timestep
+            curr = 1*charge_count*elementary_charge*mobility[charge_type]*(eExVal*wExVal + eEyVal*wEyVal)
         else:
             x_next = current_pos[charge_type][0]
             y_next = current_pos[charge_type][1]           
@@ -144,8 +144,8 @@ def _current_field(curr_loc:Tuple[float], interp_eE, interp_wE) -> float:
     x,y = curr_loc
     [interp_eEx, interp_eEy] = interp_eE
     [interp_wEx, interp_wEy] = interp_wE
-    eEx = -interp_eEx([[y,x]])[0]
-    eEy = -interp_eEy([[y,x]])[0]
-    wEx = -interp_wEx([[y,x]])[0]
-    wEy = -interp_wEy([[y,x]])[0]
+    eEx = interp_eEx([[y,x]])[0]
+    eEy = interp_eEy([[y,x]])[0]
+    wEx = interp_wEx([[y,x]])[0]
+    wEy = interp_wEy([[y,x]])[0]
     return eEx, eEy, wEx, wEy
