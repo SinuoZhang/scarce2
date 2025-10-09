@@ -11,7 +11,7 @@ def current_signal(
     sensor:Sensor, initial_pos: Tuple[float, float] = (0,0), timestep:float=0.1, charge_count: int=1
 ) -> dict:
     mobility = {"electron": 135, "hole": 45} # um^2/V/ns can be found easily in various literatures, cite later. This means that timestep=1 represents 1ns, therefore a 0.01 step represents a step of 10 ps
-    elementary_charge = 1 #first make natural unit for better calculation #1.602e-19 # C elementary charge
+    elementary_charge = 1.602e-19 #first make natural unit for better calculation #1.602e-19 # C elementary charge
     current_pos = {"electron": initial_pos, "hole": initial_pos} # for point charge: [um, um], for mip-like: [um, deg]
     pos_copy = {"electron": initial_pos, "hole": initial_pos}
     sign = {"electron": -1, "hole": 1}    # the sign of the charge
