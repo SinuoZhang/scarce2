@@ -38,7 +38,7 @@ def current_signal(
         pos_copy[charge_type] = [x_next,y_next]
         
         if  (min(Y) < y_next < max(Y)):
-            curr = 1*charge_count*elementary_charge*mobility[charge_type]*(eExVal*wExVal + eEyVal*wEyVal)   # the unit is C/ns since the ns is from the mobility unit
+            curr = 1*charge_count*elementary_charge*mobility[charge_type]*(eExVal*wExVal + eEyVal*wEyVal) * 1e9     # the factor 1e9 is to adjust the unit from C/ns (from mobility) to C/s which is A
         else:
             x_next = current_pos[charge_type][0]
             y_next = current_pos[charge_type][1]           
