@@ -13,6 +13,7 @@ def current_signal(
     mobility = {"electron": 135, "hole": 45} # um^2/V/ns can be found easily in various literatures, cite later. This means that timestep=1 represents 1ns, therefore a 0.01 step represents a step of 10 ps
     elementary_charge = 1 #first make natural unit for better calculation #1.602e-19 # C elementary charge
     current_pos = {"electron": initial_pos, "hole": initial_pos} # for point charge: [um, um], for mip-like: [um, deg]
+    pos_copy = {"electron": initial_pos, "hole": initial_pos}
     sign = {"electron": -1, "hole": 1}    # the sign of the charge
     current = {"electron":[], "hole":[]}
      # give an empty list to initialise the function
@@ -33,24 +34,26 @@ def current_signal(
     print(min(Y),max(Y))
 
     def calculate_current(charge_type):
+        
         eExVal, eEyVal, wExVal, wEyVal = _current_field(current_pos[charge_type],[InterpEx,InterpEy], [InterpExW,InterpEyW])
         x_next,y_next = _next_position(current_pos[charge_type],[eExVal,eEyVal],mobility[charge_type],sign[charge_type],timestep=0.1)
-        # need to add criteria that if current position is out of range then we would like to keep the current position and append to the current pos: 
-        #   x_next = current_pos[charge_type][0]
-        #   y_next = current_pos[charge_type][1]
-        # more over, the current should be set to 0 since the charge collection is finished.
-        #   curr = 0  
-        curr = 1*elementary_charge*mobility[charge_type]*(eExVal*wExVal + eEyVal*wEyVal)
+        pos_copy[charge_type] = [x_next,y_next]
+        
+        if  (min(Y) < y_next < max(Y)):
+            curr = 1*charge_count*elementary_charge*mobility[charge_type]*(eExVal*wExVal + eEyVal*wEyVal)
+        else:
+            x_next = current_pos[charge_type][0]
+            y_next = current_pos[charge_type][1]           
+            curr = np.float64(0)  
         current[charge_type].append(curr)
         current_pos[charge_type] = [x_next,y_next]
 
-    while (min(Y) < current_pos["electron"][1] < max(Y)) or (min(Y) < current_pos["hole"][1] < max(Y)) :
+    while (min(Y) < pos_copy["electron"][1] < max(Y)) or (min(Y) < pos_copy["hole"][1] < max(Y)) :
         calculate_current("electron")
         calculate_current("hole")
         print(current_pos)
     
-    print(current)
-    return 0
+    return current
 
 def collected_charge_vs_time(
     sensor: Sensor, initial_pos: Tuple[float, float] = (0, 0), timestep: float = 0.1, charge_count: int = 1
