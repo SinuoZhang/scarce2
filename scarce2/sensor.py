@@ -37,10 +37,12 @@ class Sensor(object):
         self.n_eff = 2.7e12
 
         self.mesh_file_path = "/tmp"
-        self.structure_name =  f"n{n_pixel}_p{pitch}_e{electrode_size}_d{thickness}"
+        self.structure_name = f"n{n_pixel}_p{pitch}_e{electrode_size}_d{thickness}"
         self.mesh_file_name = f"{self.structure_name}_mesh"
         self.mesh_file_ext = "msh2"
-        self.mesh_file = os.path.join(self.mesh_file_path, f"{self.mesh_file_name}.{self.mesh_file_ext}")
+        self.mesh_file = os.path.join(
+            self.mesh_file_path, f"{self.mesh_file_name}.{self.mesh_file_ext}"
+        )
 
         self.griddata = {}
 
@@ -89,7 +91,9 @@ class Sensor(object):
                 mesh_spacing = 5.0 / mesh_density  # outer corners
             points.append(m.geo.addPoint(*pnt, mesh_spacing, pnt_i + 1))
 
-        lines = [m.geo.addLine(points[i], points[i + 1]) for i in range(len(points) - 1)]
+        lines = [
+            m.geo.addLine(points[i], points[i + 1]) for i in range(len(points) - 1)
+        ]
         lines.append(m.geo.addLine(points[-1], points[0]))
 
         line_loop = m.geo.addCurveLoop(lines)
@@ -97,7 +101,9 @@ class Sensor(object):
 
         m.geo.synchronize()
         m.mesh.generate(dim=2)
-        mesh_file_tmp = os.path.join(file_path, f"{self.mesh_file_name}.{self.mesh_file_ext}")
+        mesh_file_tmp = os.path.join(
+            file_path, f"{self.mesh_file_name}.{self.mesh_file_ext}"
+        )
         mesh_obj = os.path.join(file_path, f"{self.mesh_file_name}.obj")
         self.mesh_file = mesh_file_tmp
         print(self.mesh_file)
@@ -108,25 +114,33 @@ class Sensor(object):
         """Define electric potential"""
         self.mesh = fipy.Gmsh2D(self.mesh_file)
 
-        self.e_potential = fipy.CellVariable(mesh=self.mesh, name="potential", value=0.0)
+        self.e_potential = fipy.CellVariable(
+            mesh=self.mesh, name="potential", value=0.0
+        )
         electrons = fipy.CellVariable(mesh=self.mesh, name="e-")
         electrons.valence = -1
         self.charge = electrons * electrons.valence
         self.charge.name = "charge"
 
         epsilon = EPSILON_SI * 1e-6  # convert to um units
-        rho = constants.elementary_charge * self.n_eff * (1e-4) ** 3  # Charge density in C / um3
+        rho = (
+            constants.elementary_charge * self.n_eff * (1e-4) ** 3
+        )  # Charge density in C / um3
         rho_epsilon = rho / epsilon  # compute rho/epsilon for better solvability.
         # In this case, no coefficient in the diffusion term is needed.
         electrons.setValue(rho_epsilon)  # Because of scaling, use rho_epsilon
 
     def setup_w_potential(self, mesh_file=None):
         """Define weighting potential"""
-        if mesh_file == None:   # from here one can think about the way of reusing mesh files, i.e. look for and load the corresponding mesh file, maybe in /tmp or somewhere else
-            mesh_file = self.mesh_file  
+        if (
+            mesh_file == None
+        ):  # from here one can think about the way of reusing mesh files, i.e. look for and load the corresponding mesh file, maybe in /tmp or somewhere else
+            mesh_file = self.mesh_file
         self.mesh = fipy.Gmsh2D(mesh_file)
 
-        self.w_potential = fipy.CellVariable(mesh=self.mesh, name="weighting_potential", value=0.0)
+        self.w_potential = fipy.CellVariable(
+            mesh=self.mesh, name="weighting_potential", value=0.0
+        )
 
     def solve_e_potential(self, V_bias: int | float = -100):
         """Solve the electric potential equation.
@@ -187,7 +201,9 @@ class Sensor(object):
             elif which == "weighting":
                 pot = self.w_potential
             else:
-                raise RuntimeError("Illegal potential specification (supported are 'weighting' and 'electric')")
+                raise RuntimeError(
+                    "Illegal potential specification (supported are 'weighting' and 'electric')"
+                )
 
             # Interpolation
             X = np.linspace(min(pot.mesh.x), max(pot.mesh.x), points)
@@ -216,9 +232,15 @@ class Sensor(object):
             # If grid has nan values from interpolation, fill with closest finite value
             for arr in [potential, field_x, field_y]:
                 nan_mask = np.isnan(arr)
-                arr[nan_mask] = np.interp(np.flatnonzero(nan_mask), np.flatnonzero(~nan_mask), arr[~nan_mask])
+                arr[nan_mask] = np.interp(
+                    np.flatnonzero(nan_mask), np.flatnonzero(~nan_mask), arr[~nan_mask]
+                )
 
-            self.griddata[which] = {"potential": potential, "field_x": field_x, "field_y": field_y}
+            self.griddata[which] = {
+                "potential": potential,
+                "field_x": field_x,
+                "field_y": field_y,
+            }
 
 
 if __name__ == "__main__":
@@ -230,7 +252,9 @@ if __name__ == "__main__":
     s.solve_w_potential()
     s.convert_to_numpy()
     # s.plot_potential(s.potential, plot_title="Electric potential", colorbar_label="Potential [V]")
-    plotting.plot_potential(s.w_potential, n_pixel=s.n_pixel, plot_title="Weighting potential")
+    plotting.plot_potential(
+        s.w_potential, n_pixel=s.n_pixel, plot_title="Weighting potential"
+    )
     plotting.plot_field(
         s.e_potential,
         n_pixel=s.n_pixel,

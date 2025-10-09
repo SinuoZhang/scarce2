@@ -7,16 +7,37 @@ import fipy
 import numpy as np
 from numba import njit
 
+# Note for mip deposition
+# idea and steps:
+#   1. the current_signal function can still be used, just need to add another variable selecting the charge mode
+#   2. setup the criteria for the mip charge mode. The charge count will be used for charge/um in that case
+#   3. the charge count in that case should be divided into charge packs (should think about how many per pack, and possibility for parallel calculation)
+#   4. define a new function accepting the input of new initial_pos, consiting of the x postiion and the incline angle (need to define the angel explicitly)
+#       Return value 1 (float): the total length (within the sensor geometry). maybe not needed
+#       Return value 2 (array): positions of homogeneously distributed initial positions, in a list. take into account the charge_count and charge_pack to make homogeneous distribution
+#       Return value 3 (array): number of counts of each pack (can merge with value 2)
+#   5. The "current_pos" will be a huge list of the charge packs, given by the fuction 4. The current will still be a list with the length determined by the timestep
+#   6. loop over all current_pos of packs. Think about the possibility of calculating a number of packs at the same time. Update the current_pos in the loop, add up all curr from each pack
+
 def current_signal(
-    sensor:Sensor, initial_pos: Tuple[float, float] = (0,0), timestep:float=0.1, charge_count: int=1
+    sensor: Sensor,
+    initial_pos: Tuple[float, float] = (0, 0),
+    timestep: float = 0.1,
+    charge_count: int = 1,
 ) -> dict:
-    mobility = {"electron": 135, "hole": 45} # um^2/V/ns can be found easily in various literatures, cite later. This means that timestep=1 represents 1ns, therefore a 0.01 step represents a step of 10 ps
-    elementary_charge = 1.602e-19 #first make natural unit for better calculation #1.602e-19 # C elementary charge
-    current_pos = {"electron": initial_pos, "hole": initial_pos} # for point charge: [um, um], for mip-like: [um, deg]
+    mobility = {
+        "electron": 135,
+        "hole": 45,
+    }  # um^2/V/ns can be found easily in various literatures, cite later. This means that timestep=1 represents 1ns, therefore a 0.01 step represents a step of 10 ps
+    elementary_charge = 1.602e-19  # first make natural unit for better calculation #1.602e-19 # C elementary charge
+    current_pos = {
+        "electron": initial_pos,
+        "hole": initial_pos,
+    }  # for point charge: [um, um], for mip-like: [um, deg]
     pos_copy = {"electron": initial_pos, "hole": initial_pos}
-    sign = {"electron": -1, "hole": 1}    # the sign of the charge
-    current = {"electron":[], "hole":[]}
-     # give an empty list to initialise the function
+    sign = {"electron": -1, "hole": 1}  # the sign of the charge
+    current = {"electron": [], "hole": []}
+    # give an empty list to initialise the function
 
     # grap fields in uniform mesh grid
     e_field_x = sensor.griddata["electric"]["field_x"]
@@ -25,35 +46,68 @@ def current_signal(
     w_field_y = sensor.griddata["weighting"]["field_y"]
     # interpolate fields
     pot = sensor.w_potential
-    X = np.linspace(min(pot.mesh.x), max(pot.mesh.x), 500)  #this 500 should be a variable set as self.grid or sth similar in the sensor class
+    X = np.linspace(
+        min(pot.mesh.x), max(pot.mesh.x), 500
+    )  # this 500 should be a variable set as self.grid or sth similar in the sensor class
     Y = np.linspace(min(pot.mesh.y), max(pot.mesh.y), 500)
-    InterpEx = RegularGridInterpolator((Y,X),e_field_x,bounds_error=False, fill_value=np.nan)
-    InterpEy = RegularGridInterpolator((Y,X),e_field_y,bounds_error=False, fill_value=np.nan)
-    InterpExW = RegularGridInterpolator((Y,X),w_field_x,bounds_error=False, fill_value=np.nan)
-    InterpEyW = RegularGridInterpolator((Y,X),w_field_y,bounds_error=False, fill_value=np.nan)
+    InterpEx = RegularGridInterpolator(
+        (Y, X), e_field_x, bounds_error=False, fill_value=np.nan
+    )
+    InterpEy = RegularGridInterpolator(
+        (Y, X), e_field_y, bounds_error=False, fill_value=np.nan
+    )
+    InterpExW = RegularGridInterpolator(
+        (Y, X), w_field_x, bounds_error=False, fill_value=np.nan
+    )
+    InterpEyW = RegularGridInterpolator(
+        (Y, X), w_field_y, bounds_error=False, fill_value=np.nan
+    )
 
-    def calculate_current(charge_type):
-        eExVal, eEyVal, wExVal, wEyVal = _current_field(current_pos[charge_type],[InterpEx,InterpEy], [InterpExW,InterpEyW])
-        x_next,y_next = _next_position(current_pos[charge_type],[eExVal,eEyVal],mobility[charge_type],sign[charge_type],timestep=timestep)
-        pos_copy[charge_type] = [x_next,y_next]
-        
-        if  (min(Y) < y_next < max(Y)):
-            curr = 1*charge_count*elementary_charge*mobility[charge_type]*(eExVal*wExVal + eEyVal*wEyVal) * 1e9     # the factor 1e9 is to adjust the unit from C/ns (from mobility) to C/s which is A
+    # calculate the current of one package of e-h pairs with the number defined by "charge_pack".
+    #   The charge_pack here is merely the charge pack considered for propagation, not always the total charge count or charge/um
+    def calculate_current(charge_type, charge_pack):
+        eExVal, eEyVal, wExVal, wEyVal = _current_field(
+            current_pos[charge_type], [InterpEx, InterpEy], [InterpExW, InterpEyW]
+        )
+        x_next, y_next = _next_position(
+            current_pos[charge_type],
+            [eExVal, eEyVal],
+            mobility[charge_type],
+            sign[charge_type],
+            timestep=timestep,
+        )
+        pos_copy[charge_type] = [x_next, y_next]
+
+        if min(Y) < y_next < max(Y):
+            curr = (
+                1
+                * charge_pack
+                * elementary_charge
+                * mobility[charge_type]
+                * (eExVal * wExVal + eEyVal * wEyVal)
+                * 1e9
+            )  # the factor 1e9 is to adjust the unit from C/ns (from mobility) to C/s which is A; the 1 is the result of sign(from SR theorem)*sign(from drift velocity)
         else:
             x_next = current_pos[charge_type][0]
-            y_next = current_pos[charge_type][1]           
-            curr = np.float64(0)  
+            y_next = current_pos[charge_type][1]
+            curr = np.float64(0)
         current[charge_type].append(curr)
-        current_pos[charge_type] = [x_next,y_next]
+        current_pos[charge_type] = [x_next, y_next]
 
-    while (min(Y) < pos_copy["electron"][1] < max(Y)) or (min(Y) < pos_copy["hole"][1] < max(Y)) :
-        calculate_current("electron")
-        calculate_current("hole")
-    
+    while (min(Y) < pos_copy["electron"][1] < max(Y)) or (
+        min(Y) < pos_copy["hole"][1] < max(Y)
+    ):
+        calculate_current("electron", charge_pack=charge_count)
+        calculate_current("hole", charge_pack=charge_count)
+
     return current
 
+
 def collected_charge_vs_time(
-    sensor: Sensor, initial_pos: Tuple[float, float] = (0, 0), timestep: float = 0.1, charge_count: int = 1
+    sensor: Sensor,
+    initial_pos: Tuple[float, float] = (0, 0),
+    timestep: float = 0.1,
+    charge_count: int = 1,
 ) -> dict:
     """Propagate an electron hole pair through the sensor and calculate the charge signal induced by each type of charge carrier.
 
@@ -79,14 +133,27 @@ def collected_charge_vs_time(
     )  # scale to larger values for numeric stability of propagation
 
     for charge_type in ["electrons", "holes"]:
-        current_wf = _calculate_field(initial_pos, pot, (sensor.n_pixel * sensor.pitch, sensor.thickness))
+        current_wf = _calculate_field(
+            initial_pos, pot, (sensor.n_pixel * sensor.pitch, sensor.thickness)
+        )
         while True:
             e_field_at_pos = (
-                _calculate_field(current_pos[charge_type], e_field_x, (sensor.n_pixel * sensor.pitch, sensor.thickness)),
-                _calculate_field(current_pos[charge_type], e_field_y, (sensor.n_pixel * sensor.pitch, sensor.thickness)),
+                _calculate_field(
+                    current_pos[charge_type],
+                    e_field_x,
+                    (sensor.n_pixel * sensor.pitch, sensor.thickness),
+                ),
+                _calculate_field(
+                    current_pos[charge_type],
+                    e_field_y,
+                    (sensor.n_pixel * sensor.pitch, sensor.thickness),
+                ),
             )
             current_pos[charge_type] = _propagate_charge(
-                current_pos[charge_type], e_field_at_pos, mobility[charge_type], timestep
+                current_pos[charge_type],
+                e_field_at_pos,
+                mobility[charge_type],
+                timestep,
             )
 
             if charge_type == "electrons":
@@ -94,58 +161,81 @@ def collected_charge_vs_time(
                     current_pos[charge_type][1] >= sensor.thickness - 0.0025
                 )  # electron reached frontside of sensor
             elif charge_type == "holes":
-                stop_cond_pos = current_pos[charge_type][1] <= 0.0025  # hole reached backside of sensor
+                stop_cond_pos = (
+                    current_pos[charge_type][1] <= 0.0025
+                )  # hole reached backside of sensor
 
             stop_cond_pos |= (
-                abs(current_pos[charge_type][0] - (sensor.n_pixel * sensor.pitch)) <= 0.0025
+                abs(current_pos[charge_type][0] - (sensor.n_pixel * sensor.pitch))
+                <= 0.0025
             )  # charge reached side of sensor
 
-            new_wf = _calculate_field(current_pos[charge_type], pot, (sensor.n_pixel * sensor.pitch, sensor.thickness))
-            charge_per_step = charge_count * 0.001 * (new_wf - current_wf)  # scale down to proper value after propagation
+            new_wf = _calculate_field(
+                current_pos[charge_type],
+                pot,
+                (sensor.n_pixel * sensor.pitch, sensor.thickness),
+            )
+            charge_per_step = (
+                charge_count * 0.001 * (new_wf - current_wf)
+            )  # scale down to proper value after propagation
 
             if stop_cond_pos:
                 break
 
-            charge[charge_type].append(charge_per_step if charge_type == "electrons" else -1 * charge_per_step)
+            charge[charge_type].append(
+                charge_per_step if charge_type == "electrons" else -1 * charge_per_step
+            )
             current_wf = new_wf
 
     return charge
 
 
 @njit
-def _calculate_field(position: Tuple[float, float], field, sensor_dim: Tuple[float, float]) -> float:
+def _calculate_field(
+    position: Tuple[float, float], field, sensor_dim: Tuple[float, float]
+) -> float:
     bin_width_x = sensor_dim[0] / 500  # TODO: take binning from the sensor object
     bin_width_y = sensor_dim[1] / 500  # TODO: take binning from the sensor object
     field_at_pos = field[
-        int(np.floor(position[1] / bin_width_y)), int(np.floor((position[0] + 0.5 * sensor_dim[0]) / bin_width_x))
+        int(np.floor(position[1] / bin_width_y)),
+        int(np.floor((position[0] + 0.5 * sensor_dim[0]) / bin_width_x)),
     ]
 
     return field_at_pos
 
 
 @njit
-def _propagate_charge(start_loc: Tuple[float, float], field, mobility, timestep: float = 0.1) -> float:
+def _propagate_charge(
+    start_loc: Tuple[float, float], field, mobility, timestep: float = 0.1
+) -> float:
     x_start, y_start = start_loc
     field_x, field_y = field
     x_final = x_start + mobility * field_x * timestep
     y_final = y_start + mobility * field_y * timestep
     return (x_final, y_final)
 
+
 @njit
-def _next_position(curr_loc: Tuple[float,float], e_field : Tuple[float,float], mobility:float, sign, timestep:float=0.1) -> float:
-    [x_curr,y_curr] = curr_loc
-    [e_field_x,e_field_y] = e_field
-    x_next = x_curr + sign*mobility*e_field_x*timestep
-    y_next = y_curr + sign*mobility*e_field_y*timestep
-    return [x_next,y_next]
+def _next_position(
+    curr_loc: Tuple[float, float],
+    e_field: Tuple[float, float],
+    mobility: float,
+    sign,
+    timestep: float = 0.1,
+) -> float:
+    [x_curr, y_curr] = curr_loc
+    [e_field_x, e_field_y] = e_field
+    x_next = x_curr + sign * mobility * e_field_x * timestep
+    y_next = y_curr + sign * mobility * e_field_y * timestep
+    return [x_next, y_next]
 
 
-def _current_field(curr_loc:Tuple[float], interp_eE, interp_wE) -> float:
-    x,y = curr_loc
+def _current_field(curr_loc: Tuple[float], interp_eE, interp_wE) -> float:
+    x, y = curr_loc
     [interp_eEx, interp_eEy] = interp_eE
     [interp_wEx, interp_wEy] = interp_wE
-    eEx = -interp_eEx([[y,x]])[0]
-    eEy = -interp_eEy([[y,x]])[0]
-    wEx = -interp_wEx([[y,x]])[0]
-    wEy = -interp_wEy([[y,x]])[0]
+    eEx = -interp_eEx([[y, x]])[0]
+    eEy = -interp_eEy([[y, x]])[0]
+    wEx = -interp_wEx([[y, x]])[0]
+    wEy = -interp_wEy([[y, x]])[0]
     return eEx, eEy, wEx, wEy

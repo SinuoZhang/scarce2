@@ -41,7 +41,9 @@ def plot_potential(
 
     # If potential grid has nan values from interpolation, fill with closest finite value
     nan_mask = np.isnan(potential)
-    potential[nan_mask] = np.interp(np.flatnonzero(nan_mask), np.flatnonzero(~nan_mask), potential[~nan_mask])
+    potential[nan_mask] = np.interp(
+        np.flatnonzero(nan_mask), np.flatnonzero(~nan_mask), potential[~nan_mask]
+    )
 
     aspect = pot.mesh.aspect2D
     fig_width = n_pixel
@@ -101,7 +103,9 @@ def plot_field(
 
     # If potential grid has nan values from interpolation, fill with closest finite value
     nan_mask = np.isnan(potential)
-    potential[nan_mask] = np.interp(np.flatnonzero(nan_mask), np.flatnonzero(~nan_mask), potential[~nan_mask])
+    potential[nan_mask] = np.interp(
+        np.flatnonzero(nan_mask), np.flatnonzero(~nan_mask), potential[~nan_mask]
+    )
 
     E_tot = np.sqrt(E_x**2 + E_y**2)
 
