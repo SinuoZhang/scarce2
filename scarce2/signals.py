@@ -144,8 +144,8 @@ def _current_field(curr_loc:Tuple[float], interp_eE, interp_wE) -> float:
     x,y = curr_loc
     [interp_eEx, interp_eEy] = interp_eE
     [interp_wEx, interp_wEy] = interp_wE
-    eEx = interp_eEx([[y,x]])[0]
-    eEy = interp_eEy([[y,x]])[0]
-    wEx = interp_wEx([[y,x]])[0]
-    wEy = interp_wEy([[y,x]])[0]
+    eEx = -interp_eEx([[y,x]])[0]
+    eEy = -interp_eEy([[y,x]])[0]
+    wEx = -interp_wEx([[y,x]])[0]
+    wEy = -interp_wEy([[y,x]])[0]
     return eEx, eEy, wEx, wEy
