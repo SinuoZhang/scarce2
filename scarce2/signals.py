@@ -36,7 +36,7 @@ def current_signal(
     def calculate_current(charge_type):
         
         eExVal, eEyVal, wExVal, wEyVal = _current_field(current_pos[charge_type],[InterpEx,InterpEy], [InterpExW,InterpEyW])
-        x_next,y_next = _next_position(current_pos[charge_type],[eExVal,eEyVal],mobility[charge_type],sign[charge_type],timestep=0.1)
+        x_next,y_next = _next_position(current_pos[charge_type],[eExVal,eEyVal],mobility[charge_type],sign[charge_type],timestep=timestep)
         pos_copy[charge_type] = [x_next,y_next]
         
         if  (min(Y) < y_next < max(Y)):
