@@ -31,16 +31,14 @@ def current_signal(
     InterpEy = RegularGridInterpolator((Y,X),e_field_y,bounds_error=False, fill_value=np.nan)
     InterpExW = RegularGridInterpolator((Y,X),w_field_x,bounds_error=False, fill_value=np.nan)
     InterpEyW = RegularGridInterpolator((Y,X),w_field_y,bounds_error=False, fill_value=np.nan)
-    print(min(Y),max(Y))
 
     def calculate_current(charge_type):
-        
         eExVal, eEyVal, wExVal, wEyVal = _current_field(current_pos[charge_type],[InterpEx,InterpEy], [InterpExW,InterpEyW])
         x_next,y_next = _next_position(current_pos[charge_type],[eExVal,eEyVal],mobility[charge_type],sign[charge_type],timestep=timestep)
         pos_copy[charge_type] = [x_next,y_next]
         
         if  (min(Y) < y_next < max(Y)):
-            curr = 1*charge_count*elementary_charge*mobility[charge_type]*(eExVal*wExVal + eEyVal*wEyVal)
+            curr = 1*charge_count*elementary_charge*mobility[charge_type]*(eExVal*wExVal + eEyVal*wEyVal)*timestep
         else:
             x_next = current_pos[charge_type][0]
             y_next = current_pos[charge_type][1]           
@@ -51,7 +49,6 @@ def current_signal(
     while (min(Y) < pos_copy["electron"][1] < max(Y)) or (min(Y) < pos_copy["hole"][1] < max(Y)) :
         calculate_current("electron")
         calculate_current("hole")
-        print(current_pos)
     
     return current
 
