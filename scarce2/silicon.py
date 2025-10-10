@@ -137,7 +137,7 @@ def get_free_path(fluence, e_field, temperature, is_electron=True):
     return velocity * trapping_time * 10e-9
 
 
-def get_mobility(e_field, temperature, is_electron):
+def get_mobility(e_field, temperature, is_elctron):
     ''' Calculate the mobility [cm^2/Vs] of charge carriers in silicon from
         the electrical field (E [V/cm]) the temperature (T [K]) and the charge
         carrier type (isElectron [0/1] otherwise hole).
@@ -153,18 +153,19 @@ def get_mobility(e_field, temperature, is_electron):
         The doping concentration is irrelevant for n_eff < 10^16/cm^3
     '''
 
-    if is_electron:
+    if is_elctron:
         v_m = 1.53e9 * temperature ** (-0.87)  # [cm/s]
-        E_c = 1.01 * temperature ** 1.55  # [V/cm]
+        E_c = 1.01 * temperature ** 1.55       # [V/cm]
         beta = 2.57e-2 * temperature ** 0.66
-    else:  # Holes
+    else:
         v_m = 1.62e8 * temperature ** (-0.52)  # [cm/s]
-        E_c = 1.24 * temperature ** 1.68  # [V/cm]
+        E_c = 1.24 * temperature ** 1.68       # [V/cm]
         beta = 0.46 * temperature ** 0.17
 
-    mu = v_m / E_c / (1. + (np.abs(e_field) / E_c) ** beta) ** (1. / beta)
-
-    return mu
+    e_field_cm = e_field * 1e4
+    mu = (v_m / E_c) / (1. + (np.abs(e_field_cm) / E_c) ** beta) ** (1. / beta) # [cm^2/(V·s)]
+    mu_um_ns = mu * 0.1 # [um^2/(V·ns)]
+    return mu_um_ns 
 
 
 def get_resistivity(n_eff, is_n_type=True, temperature=300, e_field=1e3):

@@ -1,5 +1,6 @@
 from typing import Tuple
 from scarce2.sensor import Sensor
+from scarce2.silicon import get_mobility
 
 from scipy.interpolate import RegularGridInterpolator
 
@@ -22,13 +23,9 @@ from numba import njit
 def current_signal(
     sensor: Sensor,
     initial_pos: Tuple[float, float] = (0, 0),
-    timestep: float = 0.1,
+    timestep: float = 0.1,  # timestep=1 represents 1ns, therefore a 0.01 step represents a step of 10 ps
     charge_count: int = 1,
 ) -> dict:
-    mobility = {
-        "electron": 135,
-        "hole": 45,
-    }  # um^2/V/ns can be found easily in various literatures, cite later. This means that timestep=1 represents 1ns, therefore a 0.01 step represents a step of 10 ps
     elementary_charge = 1.602e-19  # first make natural unit for better calculation #1.602e-19 # C elementary charge
     current_pos = {
         "electron": initial_pos,
@@ -69,6 +66,9 @@ def current_signal(
         eExVal, eEyVal, wExVal, wEyVal = _current_field(
             current_pos[charge_type], [InterpEx, InterpEy], [InterpExW, InterpEyW]
         )
+        abs_e_field = np.sqrt(eExVal**2 + eEyVal**2)
+        mobility = {"electron": get_mobility(abs_e_field, 300, True), "hole": get_mobility(abs_e_field, 300, False)}
+        
         x_next, y_next = _next_position(
             current_pos[charge_type],
             [eExVal, eEyVal],
