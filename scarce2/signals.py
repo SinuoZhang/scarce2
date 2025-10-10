@@ -127,7 +127,6 @@ def current_signal(
     InterpEyW = RegularGridInterpolator(
         (Y, X), w_field_y, bounds_error=False, fill_value=np.nan
     )
-    print(current_pos[100])
     # calculate the current of one package of e-h pairs with the number defined by "charge_pack".
     #   The charge_pack here is merely the charge pack considered for propagation, not always the total charge count or charge/um
     def calculate_current(charge_pack_id, charge_type, charge_pack, current):
@@ -182,7 +181,6 @@ def current_signal(
         # total_current["hole"].append(h_curr_new)
         total_current["electron"] = np.pad(e_curr_new, (0, max(0,len(e_curr_prev)-len(e_curr_new)))) + np.pad(e_curr_prev, (0, max(0,len(e_curr_new)-len(e_curr_prev))))  
         total_current["hole"] = np.pad(h_curr_new, (0, max(0,len(h_curr_prev)-len(h_curr_new)))) + np.pad(h_curr_prev, (0, max(0,len(h_curr_new)-len(h_curr_prev))))  
-    print(total_current)
     return total_current
 
 
