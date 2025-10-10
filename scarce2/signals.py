@@ -4,8 +4,11 @@ from scarce2.silicon import get_mobility
 
 from scipy.interpolate import RegularGridInterpolator
 
-import fipy
+import fipy, copy
 import numpy as np
+import matplotlib.pyplot as plt
+from tqdm import tqdm
+from itertools import zip_longest
 from numba import njit
 
 # Note for mip deposition
@@ -13,28 +16,75 @@ from numba import njit
 #   1. the current_signal function can still be used, just need to add another variable selecting the charge mode
 #   2. setup the criteria for the mip charge mode. The charge count will be used for charge/um in that case
 #   3. the charge count in that case should be divided into charge packs (should think about how many per pack, and possibility for parallel calculation)
-#   4. define a new function accepting the input of new initial_pos, consiting of the x postiion and the incline angle (need to define the angel explicitly)
-#       Return value 1 (float): the total length (within the sensor geometry). maybe not needed
-#       Return value 2 (array): positions of homogeneously distributed initial positions, in a list. take into account the charge_count and charge_pack to make homogeneous distribution
-#       Return value 3 (array): number of counts of each pack (can merge with value 2)
+
 #   5. The "current_pos" will be a huge list of the charge packs, given by the fuction 4. The current will still be a list with the length determined by the timestep
 #   6. loop over all current_pos of packs. Think about the possibility of calculating a number of packs at the same time. Update the current_pos in the loop, add up all curr from each pack
 
+
+def line_charge(
+    initial_pos: Tuple[float, float],
+    bondaries: Tuple[float, float, float, float],
+    charge_count: int = 80,
+    # charge_pack: int = 10,
+):
+
+    [x, theta] = initial_pos
+    [xmin, ymin, xmax, ymax] = bondaries
+    theta_rad = np.deg2rad(theta)
+
+    thk = ymax - ymin
+    if theta > 0:
+        dist = x - xmin
+    elif theta < 0:
+        dist = xmax - x
+    else:
+        dist = 0
+        line_length = thk
+        xdist = 0
+        ydist = thk
+
+    if dist > np.abs(thk * np.tan(theta_rad)):
+        line_length = np.abs(thk / np.cos(theta_rad))
+        xdist = thk * np.tan(theta_rad)
+        ydist = thk
+    elif dist < np.abs(thk * np.tan(theta_rad)):
+        line_length = np.abs(dist / np.sin(theta_rad))
+        ydist = np.abs(dist / np.tan(theta_rad))
+        xdist = ydist * np.tan(theta_rad)
+
+    packs = int(np.floor(line_length))
+
+    # below is only neccesary when the per um pack needs to be further divided to smaller packs for transports
+    # rem_charge = np.mod(charge_count, charge_pack)
+    # pack_count = np.full(int(np.floor(line_length)), charge_count).tolist()
+    # packs = int(np.floor(charge_count / charge_pack))
+    # if rem_charge != 0:
+    #     packs = int(packs + 1)
+    #     pack_count.append(rem_charge)
+
+    t = np.linspace(0.001, 0.999, int(np.floor(line_length)))
+    x_line = x - xdist * t
+    y_line = ymax - ydist * t
+    pack_pos = np.transpose([x_line, y_line])
+    return pack_pos, packs
+
+
 def current_signal(
     sensor: Sensor,
-    initial_pos: Tuple[float, float] = (0, 0),
+    charge_mode: str = "x-y",
+    initial_pos: Tuple[float, float] = (
+        0,
+        0,
+    ),  # for point charge: [um, um], for mip-like: [um, deg]
     timestep: float = 0.1,  # timestep=1 represents 1ns, therefore a 0.01 step represents a step of 10 ps
     charge_count: int = 1,
 ) -> dict:
+
     elementary_charge = 1.602e-19  # first make natural unit for better calculation #1.602e-19 # C elementary charge
-    current_pos = {
-        "electron": initial_pos,
-        "hole": initial_pos,
-    }  # for point charge: [um, um], for mip-like: [um, deg]
-    pos_copy = {"electron": initial_pos, "hole": initial_pos}
     sign = {"electron": -1, "hole": 1}  # the sign of the charge
-    current = {"electron": [], "hole": []}
-    # give an empty list to initialise the function
+    # give an empty list to initialise
+    total_current = {"electron": [], "hole": []}
+    packs = None
 
     # grap fields in uniform mesh grid
     e_field_x = sensor.griddata["electric"]["field_x"]
@@ -47,6 +97,24 @@ def current_signal(
         min(pot.mesh.x), max(pot.mesh.x), 500
     )  # this 500 should be a variable set as self.grid or sth similar in the sensor class
     Y = np.linspace(min(pot.mesh.y), max(pot.mesh.y), 500)
+
+    if charge_mode == "x-y":
+        current_pos = [
+            {
+                "electron": initial_pos,
+                "hole": initial_pos,
+            }
+        ]
+        packs = 1
+    else:
+        pack_pos, packs = line_charge(
+            initial_pos=initial_pos,
+            bondaries=[min(X), min(Y), max(X), max(Y)],
+            charge_count=charge_count,
+        )
+        current_pos = [{"electron": p, "hole": p} for p in pack_pos]
+    pos_copy = copy.deepcopy(current_pos)
+
     InterpEx = RegularGridInterpolator(
         (Y, X), e_field_x, bounds_error=False, fill_value=np.nan
     )
@@ -59,24 +127,29 @@ def current_signal(
     InterpEyW = RegularGridInterpolator(
         (Y, X), w_field_y, bounds_error=False, fill_value=np.nan
     )
-
+    print(current_pos[100])
     # calculate the current of one package of e-h pairs with the number defined by "charge_pack".
     #   The charge_pack here is merely the charge pack considered for propagation, not always the total charge count or charge/um
-    def calculate_current(charge_type, charge_pack):
+    def calculate_current(charge_pack_id, charge_type, charge_pack, current):
         eExVal, eEyVal, wExVal, wEyVal = _current_field(
-            current_pos[charge_type], [InterpEx, InterpEy], [InterpExW, InterpEyW]
+            current_pos[charge_pack_id][charge_type],
+            [InterpEx, InterpEy],
+            [InterpExW, InterpEyW],
         )
         abs_e_field = np.sqrt(eExVal**2 + eEyVal**2)
-        mobility = {"electron": get_mobility(abs_e_field, 300, True), "hole": get_mobility(abs_e_field, 300, False)}
-        
+        mobility = {
+            "electron": get_mobility(abs_e_field, 300, True),
+            "hole": get_mobility(abs_e_field, 300, False),
+        }
+
         x_next, y_next = _next_position(
-            current_pos[charge_type],
+            current_pos[charge_pack_id][charge_type],
             [eExVal, eEyVal],
             mobility[charge_type],
             sign[charge_type],
             timestep=timestep,
         )
-        pos_copy[charge_type] = [x_next, y_next]
+        pos_copy[charge_pack_id][charge_type] = [x_next, y_next]
 
         if min(Y) < y_next < max(Y):
             curr = (
@@ -88,19 +161,29 @@ def current_signal(
                 * 1e9
             )  # the factor 1e9 is to adjust the unit from C/ns (from mobility) to C/s which is A; the 1 is the result of sign(from SR theorem)*sign(from drift velocity)
         else:
-            x_next = current_pos[charge_type][0]
-            y_next = current_pos[charge_type][1]
+            x_next = current_pos[charge_pack_id][charge_type][0]
+            y_next = current_pos[charge_pack_id][charge_type][1]
             curr = np.float64(0)
         current[charge_type].append(curr)
-        current_pos[charge_type] = [x_next, y_next]
-
-    while (min(Y) < pos_copy["electron"][1] < max(Y)) or (
-        min(Y) < pos_copy["hole"][1] < max(Y)
-    ):
-        calculate_current("electron", charge_pack=charge_count)
-        calculate_current("hole", charge_pack=charge_count)
-
-    return current
+        current_pos[charge_pack_id][charge_type] = [x_next, y_next]
+    
+    for i in range(packs):
+        current = {"electron": [], "hole": []}  
+        while (min(Y) < pos_copy[i]["electron"][1] < max(Y)) or (
+            min(Y) < pos_copy[i]["hole"][1] < max(Y)
+        ):
+            calculate_current(i, "electron", charge_pack=charge_count, current=current)
+            calculate_current(i, "hole", charge_pack=charge_count, current=current)
+        e_curr_prev = np.array(total_current["electron"])
+        h_curr_prev = np.array(total_current["hole"])
+        e_curr_new = np.array(current["electron"])
+        h_curr_new = np.array(current["hole"])
+        # total_current["electron"].append(e_curr_new)
+        # total_current["hole"].append(h_curr_new)
+        total_current["electron"] = np.pad(e_curr_new, (0, max(0,len(e_curr_prev)-len(e_curr_new)))) + np.pad(e_curr_prev, (0, max(0,len(e_curr_new)-len(e_curr_prev))))  
+        total_current["hole"] = np.pad(h_curr_new, (0, max(0,len(h_curr_prev)-len(h_curr_new)))) + np.pad(h_curr_prev, (0, max(0,len(h_curr_new)-len(h_curr_prev))))  
+    print(total_current)
+    return total_current
 
 
 def collected_charge_vs_time(
