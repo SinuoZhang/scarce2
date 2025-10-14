@@ -18,7 +18,7 @@ class Sensor(object):
         self,
         n_pixel: int = 7,
         pitch: int | float = 50,
-        electrode_size: int | float = 10,
+        electrode_size: int | float = 40,
         thickness: int | float = 100,
     ):
         """Base class for different sensors
@@ -65,6 +65,8 @@ class Sensor(object):
         outside_roi = (
             width - 3 * self.pitch
         ) / 2  # width of region left and right of central part (defined by 3 * pixel pitch)
+        if outside_roi <= 0:
+            outside_roi = 0.1 * self.pitch
 
         points_xyz = [
             [-width / 2, 0, 0],

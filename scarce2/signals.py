@@ -20,6 +20,8 @@ from numba import njit
 #   5. The "current_pos" will be a huge list of the charge packs, given by the fuction 4. The current will still be a list with the length determined by the timestep
 #   6. loop over all current_pos of packs. Think about the possibility of calculating a number of packs at the same time. Update the current_pos in the loop, add up all curr from each pack
 
+global X0, Y0, dx, dy, Nx, Ny
+
 
 def line_charge(
     initial_pos: Tuple[float, float],
@@ -115,35 +117,112 @@ def current_signal(
         current_pos = [{"electron": p, "hole": p} for p in pack_pos]
     pos_copy = copy.deepcopy(current_pos)
 
-    InterpEx = RegularGridInterpolator(
-        (Y, X), e_field_x, bounds_error=False, fill_value=np.nan
-    )
-    InterpEy = RegularGridInterpolator(
-        (Y, X), e_field_y, bounds_error=False, fill_value=np.nan
-    )
-    InterpExW = RegularGridInterpolator(
-        (Y, X), w_field_x, bounds_error=False, fill_value=np.nan
-    )
-    InterpEyW = RegularGridInterpolator(
-        (Y, X), w_field_y, bounds_error=False, fill_value=np.nan
-    )
+    X0 = X[0]
+    Y0 = Y[0]
+    dx = X[1] - X[0]
+    dy = Y[1] - Y[0]
+    Nx, Ny = e_field_x.shape[1], e_field_x.shape[0]
+
+    # InterpEx = RegularGridInterpolator(
+    #     (Y, X), e_field_x, bounds_error=False, fill_value=np.nan
+    # )
+    # InterpEy = RegularGridInterpolator(
+    #     (Y, X), e_field_y, bounds_error=False, fill_value=np.nan
+    # )
+    # InterpExW = RegularGridInterpolator(
+    #     (Y, X), w_field_x, bounds_error=False, fill_value=np.nan
+    # )
+    # InterpEyW = RegularGridInterpolator(
+    #     (Y, X), w_field_y, bounds_error=False, fill_value=np.nan
+    # )
+    
+    # def _current_field(curr_loc: Tuple[float], interp_eE, interp_wE) -> float:
+#     x, y = curr_loc
+#     [interp_eEx, interp_eEy] = interp_eE
+#     [interp_wEx, interp_wEy] = interp_wE
+#     eEx = -interp_eEx([[y, x]])[0]
+#     eEy = -interp_eEy([[y, x]])[0]
+#     wEx = -interp_wEx([[y, x]])[0]
+#     wEy = -interp_wEy([[y, x]])[0]
+#     return eEx, eEy, wEx, wEy
+
+    def _current_field(curr_loc: Tuple[float], field_e, field_w) -> float:
+
+        x = float(curr_loc[0]); y = float(curr_loc[1])
+        e_field_x, e_field_y = field_e
+        w_field_x, w_field_y = field_w
+
+        x_min, x_max = X0, X0 + (Nx - 1)*dx
+        y_min, y_max = Y0, Y0 + (Ny - 1)*dy
+        if x < x_min: x = x_min
+        if x > x_max: x = x_max
+        if y < y_min: y = y_min
+        if y > y_max: y = y_max
+
+        ix = int(np.floor((x - X0)/dx))
+        iy = int(np.floor((y - Y0)/dy))
+        if ix < 0: ix = 0
+        elif ix > Nx - 2: ix = Nx - 2
+        if iy < 0: iy = 0
+        elif iy > Ny - 2: iy = Ny - 2
+
+        tx = (x - (X0 + ix*dx))/dx
+        ty = (y - (Y0 + iy*dy))/dy
+        if tx < 0.0: tx = 0.0
+        elif tx > 1.0: tx = 1.0
+        if ty < 0.0: ty = 0.0
+        elif ty > 1.0: ty = 1.0
+
+        def bilinear(F):
+            return ( F[iy, ix]     * (1-tx)*(1-ty)
+                + F[iy, ix+1]   * tx    *(1-ty)
+                + F[iy+1, ix]   * (1-tx)*ty
+                + F[iy+1, ix+1] * tx    *ty )
+
+        eExVal = -float(bilinear(e_field_x))
+        eEyVal = -float(bilinear(e_field_y))
+        wExVal = -float(bilinear(w_field_x))
+        wEyVal = -float(bilinear(w_field_y))
+        return eExVal, eEyVal, wExVal, wEyVal
+
     # calculate the current of one package of e-h pairs with the number defined by "charge_pack".
     #   The charge_pack here is merely the charge pack considered for propagation, not always the total charge count or charge/um
     def calculate_current(charge_pack_id, charge_type, charge_pack, current):
+        # eExVal, eEyVal, wExVal, wEyVal = _current_field(
+        #     current_pos[charge_pack_id][charge_type],
+        #     [InterpEx, InterpEy],
+        #     [InterpExW, InterpEyW],
+        # )
+        x_curr, y_curr = current_pos[charge_pack_id][charge_type]
         eExVal, eEyVal, wExVal, wEyVal = _current_field(
-            current_pos[charge_pack_id][charge_type],
-            [InterpEx, InterpEy],
-            [InterpExW, InterpEyW],
+            [x_curr, y_curr],
+            [e_field_x, e_field_y],
+            [w_field_x, w_field_y],
         )
+
         abs_e_field = np.sqrt(eExVal**2 + eEyVal**2)
         mobility = {
             "electron": get_mobility(abs_e_field, 300, True),
             "hole": get_mobility(abs_e_field, 300, False),
         }
 
-        x_next, y_next = _next_position(
-            current_pos[charge_pack_id][charge_type],
+        x_half, y_half = _next_position(
+            [x_curr, y_curr],
             [eExVal, eEyVal],
+            mobility[charge_type],
+            sign[charge_type],
+            timestep / 2,
+        )
+
+        eEx_half, eEy_half, _, _ = _current_field(
+            [x_half, y_half],
+            [e_field_x, e_field_y],
+            [w_field_x, w_field_y],
+        )
+
+        x_next, y_next = _next_position(
+            [x_curr, y_curr],
+            [eEx_half, eEy_half],
             mobility[charge_type],
             sign[charge_type],
             timestep=timestep,
@@ -165,9 +244,9 @@ def current_signal(
             curr = np.float64(0)
         current[charge_type].append(curr)
         current_pos[charge_pack_id][charge_type] = [x_next, y_next]
-    
+
     for i in range(packs):
-        current = {"electron": [], "hole": []}  
+        current = {"electron": [], "hole": []}
         while (min(Y) < pos_copy[i]["electron"][1] < max(Y)) or (
             min(Y) < pos_copy[i]["hole"][1] < max(Y)
         ):
@@ -177,10 +256,12 @@ def current_signal(
         h_curr_prev = np.array(total_current["hole"])
         e_curr_new = np.array(current["electron"])
         h_curr_new = np.array(current["hole"])
-        # total_current["electron"].append(e_curr_new)
-        # total_current["hole"].append(h_curr_new)
-        total_current["electron"] = np.pad(e_curr_new, (0, max(0,len(e_curr_prev)-len(e_curr_new)))) + np.pad(e_curr_prev, (0, max(0,len(e_curr_new)-len(e_curr_prev))))  
-        total_current["hole"] = np.pad(h_curr_new, (0, max(0,len(h_curr_prev)-len(h_curr_new)))) + np.pad(h_curr_prev, (0, max(0,len(h_curr_new)-len(h_curr_prev))))  
+        total_current["electron"] = np.pad(
+            e_curr_new, (0, max(0, len(e_curr_prev) - len(e_curr_new)))
+        ) + np.pad(e_curr_prev, (0, max(0, len(e_curr_new) - len(e_curr_prev))))
+        total_current["hole"] = np.pad(
+            h_curr_new, (0, max(0, len(h_curr_prev) - len(h_curr_new)))
+        ) + np.pad(h_curr_prev, (0, max(0, len(h_curr_new) - len(h_curr_prev))))
     return total_current
 
 
@@ -309,14 +390,3 @@ def _next_position(
     x_next = x_curr + sign * mobility * e_field_x * timestep
     y_next = y_curr + sign * mobility * e_field_y * timestep
     return [x_next, y_next]
-
-
-def _current_field(curr_loc: Tuple[float], interp_eE, interp_wE) -> float:
-    x, y = curr_loc
-    [interp_eEx, interp_eEy] = interp_eE
-    [interp_wEx, interp_wEy] = interp_wE
-    eEx = -interp_eEx([[y, x]])[0]
-    eEy = -interp_eEy([[y, x]])[0]
-    wEx = -interp_wEx([[y, x]])[0]
-    wEy = -interp_wEy([[y, x]])[0]
-    return eEx, eEy, wEx, wEy
