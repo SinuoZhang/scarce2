@@ -123,29 +123,6 @@ def current_signal(
     dy = Y[1] - Y[0]
     Nx, Ny = e_field_x.shape[1], e_field_x.shape[0]
 
-    # InterpEx = RegularGridInterpolator(
-    #     (Y, X), e_field_x, bounds_error=False, fill_value=np.nan
-    # )
-    # InterpEy = RegularGridInterpolator(
-    #     (Y, X), e_field_y, bounds_error=False, fill_value=np.nan
-    # )
-    # InterpExW = RegularGridInterpolator(
-    #     (Y, X), w_field_x, bounds_error=False, fill_value=np.nan
-    # )
-    # InterpEyW = RegularGridInterpolator(
-    #     (Y, X), w_field_y, bounds_error=False, fill_value=np.nan
-    # )
-    
-    # def _current_field(curr_loc: Tuple[float], interp_eE, interp_wE) -> float:
-#     x, y = curr_loc
-#     [interp_eEx, interp_eEy] = interp_eE
-#     [interp_wEx, interp_wEy] = interp_wE
-#     eEx = -interp_eEx([[y, x]])[0]
-#     eEy = -interp_eEy([[y, x]])[0]
-#     wEx = -interp_wEx([[y, x]])[0]
-#     wEy = -interp_wEy([[y, x]])[0]
-#     return eEx, eEy, wEx, wEy
-
     def _current_field(curr_loc: Tuple[float], field_e, field_w) -> float:
 
         x = float(curr_loc[0]); y = float(curr_loc[1])
@@ -188,11 +165,6 @@ def current_signal(
     # calculate the current of one package of e-h pairs with the number defined by "charge_pack".
     #   The charge_pack here is merely the charge pack considered for propagation, not always the total charge count or charge/um
     def calculate_current(charge_pack_id, charge_type, charge_pack, current):
-        # eExVal, eEyVal, wExVal, wEyVal = _current_field(
-        #     current_pos[charge_pack_id][charge_type],
-        #     [InterpEx, InterpEy],
-        #     [InterpExW, InterpEyW],
-        # )
         x_curr, y_curr = current_pos[charge_pack_id][charge_type]
         eExVal, eEyVal, wExVal, wEyVal = _current_field(
             [x_curr, y_curr],
